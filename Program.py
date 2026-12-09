@@ -23,7 +23,7 @@ import time
 from Bot import Bot
 
 if __name__ == "__main__":
-    bot = Bot()
+    bot = Bot(name="BotTeste123", botcolor=(255, 0, 0))
     # O Bot trabalha em threads (Timer); aqui só mantemos o processo vivo
     # e encerramos de forma graciosa com Ctrl+C.
     try:

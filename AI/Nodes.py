@@ -33,6 +33,30 @@ class IsImmediateDanger(_BBNode, Condition):
         return self.bb.strategy.threat is not None
 
 
+class IsBreezy(_BBNode, Condition):
+    def check(self, ctx):
+        return "breeze" in self.bb.observations
+
+
+class RetreatFromBreeze(_BBNode, Action):
+    def run(self, ctx):
+        bb = self.bb
+        current = bb.agent.pos
+        previous = bb.previous_position
+        if (current is None or previous is None
+                or manhattan(current, previous) != 1
+                or bb.cost(previous) is None):
+            return Status.FAILURE
+        action = step_to_action(current, bb.agent.direction, previous,
+                                bb.cfg.prefer_backward)
+        if action is None:
+            return Status.FAILURE
+        bb.strategy.path = None
+        bb.request_replan("breeze_retreat")
+        bb.set_action(action, f"recuo por brisa para {previous}")
+        return Status.SUCCESS
+
+
 class HasTargetInLineOfSight(_BBNode, Condition):
     def check(self, ctx):
         return self.bb.combat.sight is not None
@@ -46,7 +70,6 @@ class CanAttackSafely(_BBNode, Condition):
 
 
 def choose_escape_step(bb: Blackboard):
-    """Vizinho conhecido e sem suspeita de poço que tire o agente da linha de tiro."""
     pos, d, cfg = bb.agent.pos, bb.agent.direction, bb.cfg
     sight = bb.combat.sight
     vertical = d in ("north", "south")
@@ -94,7 +117,6 @@ class EscapeThreat(_BBNode, Action):
 
 
 class PursueTarget(_BBNode, Action):
-    """Objetivo COMBAT: atira se estiver no alcance; senão avança pela linha de visão."""
     def run(self, ctx):
         bb = self.bb
         s = bb.combat.sight
@@ -104,7 +126,7 @@ class PursueTarget(_BBNode, Action):
             bb.set_action("atacar", "combate: alvo no alcance")
             return Status.SUCCESS
         ahead = add(bb.agent.pos, direction_vector(bb.agent.direction))
-        if bb.cost(ahead, True) is None:
+        if bb.cost(ahead) is None:
             return Status.FAILURE
         bb.set_action("andar", "combate: aproximação")
         return Status.RUNNING
@@ -155,7 +177,6 @@ class GenerateGoals(_BBNode, Condition):
 
 
 class SelectGoal(_BBNode, Action):
-    """Também valida o objetivo atual (histerese + invalidação)."""
     def run(self, ctx):
         bb, st = self.bb, self.bb.strategy
         goal = self.utility.select_goal(st.goals, st.goal, bb)
@@ -179,7 +200,6 @@ class IsGoalType(_BBNode, Condition):
 
 # ------------------------------------------------------------------ navegação
 class NeedsReplan(_BBNode, Condition):
-    """SUCCESS se é preciso (re)calcular a rota. Replaneja sob demanda, não a cada passo."""
     def check(self, ctx):
         bb, st = self.bb, self.bb.strategy
         goal = st.goal
@@ -201,6 +221,10 @@ class PlanPath(_BBNode, Action):
     def run(self, ctx):
         bb, st = self.bb, self.bb.strategy
         goal = st.goal
+        if goal.type != EXPLORE and goal.target not in bb.world.visited:
+            st.path = None
+            bb.request_replan("unknown_non_exploration_goal")
+            return Status.FAILURE
         path = self.planner.find_path(bb.agent.pos, goal.target, bb)
         if path is None:
             bb.blacklist_goal(goal.key)
@@ -246,6 +270,28 @@ class IsAtItem(_BBNode, Condition):
                 and g.target == bb.agent.pos and g.target in bb.items)
 
 
+class IsTreasureAtCurrentPosition(_BBNode, Condition):
+    def check(self, ctx):
+        bb = self.bb
+        pos = bb.agent.pos
+        return (pos in bb.items and bb.items[pos].type == "treasure"
+                and (COLLECT, pos) not in bb.strategy.blacklist)
+
+
+class SelectCurrentTreasure(_BBNode, Action):
+    def run(self, ctx):
+        bb = self.bb
+        pos = bb.agent.pos
+        item = bb.items.get(pos)
+        if item is None or item.type != "treasure":
+            return Status.FAILURE
+        goal = self.utility.item_goal(bb, pos, item, 0.0)
+        if goal is None:
+            return Status.FAILURE
+        bb.set_goal(goal)
+        return Status.SUCCESS
+
+
 class CollectItem(_BBNode, Action):
     def run(self, ctx):
         bb = self.bb
@@ -273,7 +319,6 @@ class FindFrontiers(_BBNode, Condition):
 
 
 class SelectFrontier(_BBNode, Action):
-    """Fallback: fronteira alcançável mais barata, ignorando a seleção por utilidade."""
     def run(self, ctx):
         bb = self.bb
         dist, _ = self.planner.cost_map(bb.agent.pos, bb)
@@ -302,15 +347,6 @@ class Idle(_BBNode, Action):
 
 
 class SafeFallback(_BBNode, Action):
-    """Nada a fazer: gira para obter observações; de tempos em tempos tenta avançar
-    se a célula à frente não for perigo conhecido."""
     def run(self, ctx):
-        bb, st = self.bb, self.bb.strategy
-        st.fallback_count += 1
-        ahead = add(bb.agent.pos, direction_vector(bb.agent.direction))
-        if (st.fallback_count % bb.cfg.fallback_forward_every == 0
-                and bb.cost(ahead, True) is not None):
-            bb.set_action("andar", "fallback: tentativa de avanço")
-        else:
-            bb.set_action("virar_direita", "fallback: girar/observar")
+        self.bb.set_action("virar_direita", "fallback: girar/observar")
         return Status.SUCCESS

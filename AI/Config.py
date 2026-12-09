@@ -45,9 +45,10 @@ class Config:
     treasure_reference_value: float = 100.0
     recover_reward: float = 0.4
     explore_reward: float = 0.4
+    exploration_early_bonus: float = 0.4
+    exploration_decay_seconds: int = 300
     combat_reward: float = 0.9
     goal_switch_margin: float = 0.10     # histerese
     goal_reeval_ticks: int = 8
     blacklist_ticks: int = 40
     max_collect_attempts: int = 3
-    fallback_forward_every: int = 4

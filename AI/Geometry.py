@@ -31,7 +31,6 @@ def direction_vector(name: str):
 
 def step_to_action(current: Pos, direction: str, nxt: Pos,
                    prefer_backward: bool = False) -> Optional[str]:
-    """Converte um passo do caminho em comando relativo ao jogador."""
     vec = (nxt[0] - current[0], nxt[1] - current[1])
     desired = VEC_TO_DIR.get(vec)
     direction = (direction or "").lower()

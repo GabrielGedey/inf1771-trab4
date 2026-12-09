@@ -49,10 +49,6 @@ class AStarPlanner:
         return None
 
     def cost_map(self, start: Pos, world_map, max_cost: Optional[float] = None):
-        """Dijkstra (A* com h=0) a partir de `start` apenas por células conhecidas.
-
-        Retorna (dist, came): usado pelo Utility para ranquear muitos candidatos de uma vez.
-        """
         tie = count()
         dist: Dict[Pos, float] = {start: 0.0}
         came: Dict[Pos, Pos] = {}
@@ -90,7 +86,6 @@ class AStarPlanner:
         return total
 
     def next_step(self, path: Optional[List[Pos]], current: Pos) -> Optional[Pos]:
-        """Próxima posição do caminho; None se fora da rota ou sem passo restante."""
         if not path or current not in path:
             return None
         i = path.index(current)

@@ -3,17 +3,21 @@
 ROOT: Selector (sem memória => emergências sempre preemptam)
   0. DEAD      : não vivo -> ação neutra
   1. SAFETY    : ameaça imediata -> atacar se vantajoso; senão fugir; senão (acuado) atacar
-  2. CRITICAL  : energia crítica + powerup conhecido e alcançável -> navegar/coletar
-  3. STRATEGIC : gerar objetivos -> selecionar (utilidade + histerese) -> executar
-  4. FALLBACK  : fronteira mais próxima; senão ação segura
+  2. BREEZE    : brisa -> retornar à posição anterior segura
+  3. TREASURE  : coletar tesouro na posição atual
+  4. CRITICAL  : energia crítica + powerup conhecido e alcançável -> navegar/coletar
+  5. STRATEGIC : gerar objetivos -> selecionar (utilidade + histerese) -> executar
+  6. FALLBACK  : fronteira mais próxima; senão ação segura
 """
 from AI.BehaviorTree import BehaviorTree, Inverter, Selector, Sequence
 from AI.Nodes import (AttackThreat, CanAttackSafely, CanEscape, CollectItem,
                       EscapeThreat, ExecuteNextStep, FindFrontiers, GenerateGoals,
                       HasKnownPowerup, HasTargetInLineOfSight, Idle, IsAlive,
                       IsAtItem, IsEnergyCritical, IsGoalType, IsImmediateDanger,
-                      IsPowerupReachable, NeedsReplan, PlanPath, PursueTarget,
-                      SafeFallback, SelectBestPowerup, SelectFrontier, SelectGoal)
+                      IsPowerupReachable, IsTreasureAtCurrentPosition, NeedsReplan,
+                      IsBreezy, PlanPath, PursueTarget, RetreatFromBreeze,
+                      SafeFallback, SelectBestPowerup, SelectCurrentTreasure,
+                      SelectFrontier, SelectGoal)
 from AI.Utility import COMBAT
 
 
@@ -40,6 +44,12 @@ def build_agent_tree(blackboard, utility, planner) -> BehaviorTree:
             name="threat_response"),
         name="SAFETY")
 
+    breeze = Sequence(IsBreezy(bb), RetreatFromBreeze(bb), name="BREEZE_RETREAT")
+
+    treasure_here = Sequence(
+        IsTreasureAtCurrentPosition(bb), SelectCurrentTreasure(bb, u),
+        CollectItem(bb), name="TREASURE_HERE")
+
     critical = Sequence(
         IsEnergyCritical(bb), HasKnownPowerup(bb), IsPowerupReachable(bb, u, p),
         SelectBestPowerup(bb, u, p), go_to_goal("critical"),
@@ -54,4 +64,5 @@ def build_agent_tree(blackboard, utility, planner) -> BehaviorTree:
                  name="fallback_frontier"),
         SafeFallback(bb), name="FALLBACK")
 
-    return BehaviorTree(Selector(dead, safety, critical, strategic, fallback, name="ROOT"))
+    return BehaviorTree(Selector(dead, safety, breeze, treasure_here, critical,
+                                 strategic, fallback, name="ROOT"))

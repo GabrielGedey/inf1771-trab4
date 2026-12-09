@@ -137,6 +137,11 @@ class UtilitySelector:
 
     def explore_goals(self, bb: Blackboard, dist) -> List[Goal]:
         goals = []
+        decay_seconds = max(1, self.cfg.exploration_decay_seconds)
+        elapsed = max(0, bb.game_time_seconds)
+        exploration_bonus = self.cfg.exploration_early_bonus * max(
+            0.0, 1.0 - min(elapsed / decay_seconds, 1.0))
+        exploration_reward = self.cfg.explore_reward + exploration_bonus
         for u, anchors in find_frontiers(bb).items():
             reach = [dist[a] for a in anchors if a in dist]
             if not reach:
@@ -145,7 +150,7 @@ class UtilitySelector:
             pit = bb.world.suspicion["pit"].get(u, 0.0)
             tele = bb.world.suspicion["teleport"].get(u, 0.0)
             pot = discovery_potential(bb, u)
-            g = Goal(EXPLORE, u, reward=self.cfg.explore_reward * (0.5 + 0.5 * pot),
+            g = Goal(EXPLORE, u, reward=exploration_reward * (0.5 + 0.5 * pot),
                      path_cost=cost, risk=pit + 0.3 * tele,
                      reason=f"fronteira, potencial {pot:.2f}")
             self.score(g)
@@ -192,13 +197,14 @@ class UtilitySelector:
 
     def select_goal(self, goals: List[Goal], current: Optional[Goal],
                     bb: Blackboard) -> Optional[Goal]:
-        """Maior utilidade, com histerese: só troca se superar o atual por uma margem."""
+        """Prioriza tesouros; para os demais objetivos, usa utilidade e histerese."""
         valid = [g for g in goals if self.is_goal_valid(g, bb)]
         if not valid:
             return None
-        best = max(valid, key=lambda g: g.score)
+        candidates = [g for g in valid if g.type == COLLECT] or valid
+        best = max(candidates, key=lambda g: g.score)
         if current is not None:
-            same = [g for g in valid if g.key == current.key]
+            same = [g for g in candidates if g.key == current.key]
             if same and same[0].score + self.cfg.goal_switch_margin >= best.score:
                 return same[0]
         return best

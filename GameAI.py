@@ -61,6 +61,9 @@ class GameAI():
         self.blackboard.reset()
         self.tree.root.reset()
 
+    def SetGameTime(self, seconds: int):
+        self.blackboard.game_time_seconds = max(0, int(seconds))
+
     # <summary>
     # Refresh player status
     # </summary>

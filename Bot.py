@@ -39,9 +39,6 @@ WAITING_FOR_SERVER_UPDATE = "WAITING_FOR_SERVER_UPDATE"  # ação enviada, aguar
 # </summary>
 class Bot():
 
-    #Descomente para escolher uma cor
-    botcolor = (255,0,0)  # BOT COLOR
-    name = "BotTeste123" # BOT NAME
     host = "atari.icad.puc-rio.br" # SERVER
     port = 8888
 
@@ -51,7 +48,9 @@ class Bot():
     # <summary>
     # Bot Constructor
     # </summary>
-    def __init__(self):
+    def __init__(self, name, botcolor):
+        self.name = name
+        self.botcolor = botcolor
 
         # Coleções mutáveis por instância (não compartilhadas via atributo de classe)
         self.playerList = {}   # {id: PlayerInfo}
@@ -206,9 +205,10 @@ class Bot():
                             print("New Game Status: " + new_status)
 
                         # Nova partida: descarta a memória da anterior
-                        if (changed and new_status == "Game") or time_went_back:
-                            with self._lock:
+                        with self._lock:
+                            if (changed and new_status == "Game") or time_went_back:
                                 self.gameAi.NewGame()
+                            self.gameAi.SetGameTime(new_time)
 
                         if changed or time_went_back:
                             self._request_updates()

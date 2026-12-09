@@ -69,6 +69,7 @@ class Event:
 class WorldMemory:
     cells: Dict[Pos, CellInfo] = field(default_factory=dict)
     visited: Set[Pos] = field(default_factory=set)
+    treasure_sites: Set[Pos] = field(default_factory=set)  # descobertos nesta partida
     pit_clues: Set[Pos] = field(default_factory=set)       # posições onde houve breeze
     tele_clues: Set[Pos] = field(default_factory=set)      # posições onde houve flash
     no_pit: Set[Pos] = field(default_factory=set)          # vizinhos de células sem breeze
@@ -114,7 +115,6 @@ class StrategyState:
     action: Optional[str] = None
     reason: str = ""
     last_report: List[str] = field(default_factory=list)
-    fallback_count: int = 0
 
 
 class Blackboard:
@@ -124,8 +124,8 @@ class Blackboard:
 
     # ------------------------------------------------------------------ ciclo de vida
     def reset(self):
-        """Nova partida: apaga TODA a memória."""
         self.tick = 0
+        self.game_time_seconds = 0
         self.agent = AgentState()
         self.observations: List[str] = []
         self.world = WorldMemory()
@@ -136,6 +136,7 @@ class Blackboard:
         self.last_action: Optional[str] = None
         self.last_action_pos: Optional[Pos] = None
         self.last_action_dir: Optional[str] = None
+        self.previous_position: Optional[Pos] = None
         self._move_checked = True
         self.stuck_count = 0
 
@@ -164,7 +165,6 @@ class Blackboard:
         self._move_checked = False
 
     def consume_events(self):
-        """Limpa eventos transitórios já processados (o histórico permanece)."""
         self.combat.events.clear()
 
     # ------------------------------------------------------------------ geometria/mapa
@@ -216,10 +216,6 @@ class Blackboard:
         return CellInfo(UNKNOWN)
 
     def cost(self, pos: Pos, is_goal: bool = False) -> Optional[float]:
-        """Custo de entrar em `pos`; None = intransitável. Usado pelo Planner.
-
-        Desconhecida só é transitável como DESTINO (exploração deliberada).
-        """
         if not self.in_bounds(pos):
             return None
         w, cfg = self.world, self.cfg
@@ -227,7 +223,7 @@ class Blackboard:
             return None
         pit = w.suspicion["pit"].get(pos, 0.0)
         tele = w.suspicion["teleport"].get(pos, 0.0)
-        if (pit >= 1.0 or tele >= 1.0 or pos in w.confirmed_pits
+        if (pit > 0.0 or tele > 0.0 or pos in w.confirmed_pits
                 or pos in w.confirmed_teleporters):
             return None
         known = pos in w.visited
@@ -256,8 +252,10 @@ class Blackboard:
 
         if prev is not None and prev != pos:
             if abs(pos[0] - prev[0]) + abs(pos[1] - prev[1]) > 1:
+                self.previous_position = None
                 self._on_teleport(prev)
             else:
+                self.previous_position = prev
                 self.stuck_count = 0
             self._move_checked = True
         elif (prev is not None and not self._move_checked
@@ -282,8 +280,11 @@ class Blackboard:
         self.strategy.path = None
         self.strategy.goals_dirty = True
         self.stuck_count = 0
-        if self.last_action == "andar" and self.last_action_pos == prev:
-            cell = add(prev, direction_vector(self.last_action_dir))
+        if self.last_action in MOVE_ACTIONS and self.last_action_pos == prev:
+            vec = direction_vector(self.last_action_dir)
+            if self.last_action == "andar_re":
+                vec = (-vec[0], -vec[1])
+            cell = add(prev, vec)
             self.world.confirmed_teleporters.add(cell)
             self._recompute_suspicion()
 
@@ -336,7 +337,6 @@ class Blackboard:
 
     # ------------------------------------------------------------------ observações/eventos
     def replace_observations(self, observations, partial: bool = False):
-        """Substitui o snapshot sensorial (ou acrescenta, se partial=True)."""
         obs = [str(o).strip() for o in (observations or []) if str(o).strip()]
         if partial:
             self.observations = list(dict.fromkeys(self.observations + obs))
@@ -346,7 +346,6 @@ class Blackboard:
         self._interpret(obs, full=not partial)
 
     def clear_transient_observations(self):
-        """Apaga só o transitório; mapa, itens e histórico permanecem."""
         self.observations = []
         self.combat.sight = None
 
@@ -402,6 +401,7 @@ class Blackboard:
             elif s == "flash":
                 w.tele_clues.add(pos)
             elif s == "blueLight":
+                w.treasure_sites.add(pos)
                 self.add_item(pos, "treasure")
             elif s == "redLight":
                 self.add_item(pos, "powerup")
@@ -442,10 +442,6 @@ class Blackboard:
         self.request_replan("blocked")
 
     def _recompute_suspicion(self):
-        """Indícios (breeze/flash) viram candidatos com confiança, NUNCA vizinhos confirmados.
-
-        Só há confirmação quando resta um único candidato possível.
-        """
         w = self.world
         for kind, clues, safe in (("pit", w.pit_clues, w.no_pit),
                                   ("teleport", w.tele_clues, w.no_teleport)):

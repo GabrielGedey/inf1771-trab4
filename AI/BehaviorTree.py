@@ -21,8 +21,6 @@ class Node:
 
 
 class Condition(Node):
-    """Predicado sem produzir ação: SUCCESS se check() for verdadeiro."""
-
     def check(self, context) -> bool:
         raise NotImplementedError
 
@@ -39,10 +37,6 @@ class Action(Node):
 
 
 class _Composite(Node):
-    """`memory=False` (padrão): reavalia desde o 1º filho a cada tick, de modo que
-    ramos de segurança sempre preemptam a estratégia (o estado de navegação vive no
-    Blackboard). `memory=True`: lembra o índice do filho em RUNNING (esboço da spec)."""
-
     def __init__(self, *children, memory: bool = False, name: str = ""):
         self.children = list(children)
         self.memory = memory
